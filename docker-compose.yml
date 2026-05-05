@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+
+  php:
+    build: ./php
+    container_name: php-biblionet
+    ports:
+      - "8081:80"
+    volumes:
+      - ./php:/var/www/html
+    depends_on:
+      - mysql
+    networks:
+      - biblionet-net
+
+  mysql:
+    image: mysql:8.0
+    container_name: mysql-biblionet
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: biblionet
+      MYSQL_USER: biblio
+      MYSQL_PASSWORD: biblio123
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - biblionet-net
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: phpmyadmin-biblionet
+    restart: always
+    ports:
+      - "8080:80"
+    environment:
+      PMA_HOST: mysql
+      PMA_USER: biblio
+      PMA_PASSWORD: biblio123
+    depends_on:
+      - mysql
+    networks:
+      - biblionet-net
+
+volumes:
+  mysql_data:
+
+networks:
+  biblionet-net:

@@ -3,13 +3,8 @@ require_once __DIR__ . '/conn.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
-
-if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
 
 $pdo = $conn;
 
@@ -22,7 +17,7 @@ if (isset($_GET['id']) && is_numeric($_GET['id'])) {
     }
 }
 
-const SQL_BASE = "
+$sqlBase = "
     SELECT p.id, p.data_prestito, p.data_scadenza, p.data_restituzione, p.stato,
            u.id AS utente_id, u.nome, u.cognome, u.email,
            l.id AS libro_id, l.titolo, l.autore, l.isbn
@@ -36,7 +31,7 @@ switch ($method) {
     // READ
     case 'GET':
         if ($id) {
-            $stmt = $pdo->prepare(SQL_BASE . " WHERE p.id = :id");
+            $stmt = $pdo->prepare($sqlBase . " WHERE p.id = :id");
             $stmt->bindValue(':id', $id, PDO::PARAM_INT);
             $stmt->execute();
             $prestito = $stmt->fetch();
@@ -50,7 +45,7 @@ switch ($method) {
 
         } elseif (!empty($_GET['utente_id'])) {
             $uid  = (int)$_GET['utente_id'];
-            $stmt = $pdo->prepare(SQL_BASE . " WHERE p.utente_id = :utente_id ORDER BY p.data_prestito DESC");
+            $stmt = $pdo->prepare($sqlBase . " WHERE p.utente_id = :utente_id ORDER BY p.data_prestito DESC");
             $stmt->bindValue(':utente_id', $uid, PDO::PARAM_INT);
             $stmt->execute();
             $lista = $stmt->fetchAll();
@@ -66,7 +61,7 @@ switch ($method) {
             if (isset($_GET['stato'])) {
                 $stato = $_GET['stato'];
             }
-            $sql    = SQL_BASE;
+            $sql    = $sqlBase;
             $params = [];
             if ($stato && ($stato === 'attivo' || $stato === 'restituito' || $stato === 'scaduto')) {
                 $sql .= " WHERE p.stato = :stato";
@@ -199,7 +194,7 @@ switch ($method) {
             exit;
         }
 
-        $nuovo = $pdo->prepare(SQL_BASE . " WHERE p.id = :id");
+        $nuovo = $pdo->prepare($sqlBase . " WHERE p.id = :id");
         $nuovo->bindValue(':id', $nuovoId, PDO::PARAM_INT);
         $nuovo->execute();
         http_response_code(201);
@@ -247,7 +242,7 @@ switch ($method) {
                     WHERE id = :id
                 ");
                 $upd->bindValue(':data_restituzione', $oggi, PDO::PARAM_STR);
-                $upd->bindValue(':id',                $id,   PDO::PARAM_INT);
+                $upd->bindValue(':id',$id,PDO::PARAM_INT);
                 $upd->execute();
 
                 $updLibro = $pdo->prepare(
@@ -263,7 +258,7 @@ switch ($method) {
                 echo json_encode(['success' => false, 'message' => 'Errore durante la restituzione: ' . $e->getMessage()], JSON_PRETTY_PRINT);
                 exit;
             }
-            $agg = $pdo->prepare(SQL_BASE . " WHERE p.id = :id");
+            $agg = $pdo->prepare($sqlBase . " WHERE p.id = :id");
             $agg->bindValue(':id', $id, PDO::PARAM_INT);
             $agg->execute();
             echo json_encode(['success' => true, 'message' => 'Restituzione registrata.', 'data' => $agg->fetch()], JSON_PRETTY_PRINT);
@@ -276,7 +271,7 @@ switch ($method) {
             $upd->bindValue(':id', $id, PDO::PARAM_INT);
             $upd->execute();
 
-            $agg = $pdo->prepare(SQL_BASE . " WHERE p.id = :id");
+            $agg = $pdo->prepare($sqlBase . " WHERE p.id = :id");
             $agg->bindValue(':id', $id, PDO::PARAM_INT);
             $agg->execute();
             echo json_encode(['success' => true, 'message' => 'Prestito segnato come scaduto.', 'data' => $agg->fetch()], JSON_PRETTY_PRINT);
@@ -287,10 +282,10 @@ switch ($method) {
         if (!empty($body['data_scadenza'])) {
             $upd = $pdo->prepare("UPDATE prestiti SET data_scadenza = :data_scadenza WHERE id = :id");
             $upd->bindValue(':data_scadenza', $body['data_scadenza'], PDO::PARAM_STR);
-            $upd->bindValue(':id',            $id,                   PDO::PARAM_INT);
+            $upd->bindValue(':id',$id,PDO::PARAM_INT);
             $upd->execute();
 
-            $agg = $pdo->prepare(SQL_BASE . " WHERE p.id = :id");
+            $agg = $pdo->prepare($sqlBase . " WHERE p.id = :id");
             $agg->bindValue(':id', $id, PDO::PARAM_INT);
             $agg->execute();
             echo json_encode(['success' => true, 'message' => 'Data scadenza aggiornata.', 'data' => $agg->fetch()], JSON_PRETTY_PRINT);

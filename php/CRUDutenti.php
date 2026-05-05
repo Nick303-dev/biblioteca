@@ -3,15 +3,10 @@ require_once __DIR__ . '/conn.php';
 
 header('Content-Type: application/json; charset=UTF-8');
 header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 
-if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
-
-$pdo = $conn; // alias corretto
+$pdo = $conn;
 
 $method = $_SERVER['REQUEST_METHOD'];
 $id = null;
@@ -85,19 +80,19 @@ switch ($method) {
             exit;
         }
 
-        $chk = $pdo->prepare("SELECT id FROM utenti WHERE email = :email");
-        $chk->bindValue(':email', strtolower((string)$body['email']), PDO::PARAM_STR);
-        $chk->execute();
-        if ($chk->fetch()) {
+        $check = $pdo->prepare("SELECT id FROM utenti WHERE email = :email");
+        $check->bindValue(':email', strtolower((string)$body['email']), PDO::PARAM_STR);
+        $check->execute();
+        if ($check->fetch()) {
             http_response_code(409);
             echo json_encode(['success' => false, 'message' => 'Email già registrata.'], JSON_PRETTY_PRINT);
             exit;
         }
 
-        $chk2 = $pdo->prepare("SELECT id FROM utenti WHERE codice_fiscale = :codice_fiscale");
-        $chk2->bindValue(':codice_fiscale', strtoupper((string)$body['codice_fiscale']), PDO::PARAM_STR);
-        $chk2->execute();
-        if ($chk2->fetch()) {
+        $check2 = $pdo->prepare("SELECT id FROM utenti WHERE codice_fiscale = :codice_fiscale");
+        $check2->bindValue(':codice_fiscale', strtoupper((string)$body['codice_fiscale']), PDO::PARAM_STR);
+        $check2->execute();
+        if ($check2->fetch()) {
             http_response_code(409);
             echo json_encode(['success' => false, 'message' => 'Codice fiscale già registrato.'], JSON_PRETTY_PRINT);
             exit;
@@ -153,10 +148,10 @@ switch ($method) {
             exit;
         }
 
-        $chk = $pdo->prepare("SELECT id FROM utenti WHERE id = :id");
-        $chk->bindValue(':id', $id, PDO::PARAM_INT);
-        $chk->execute();
-        if (!$chk->fetch()) {
+        $check = $pdo->prepare("SELECT id FROM utenti WHERE id = :id");
+        $check->bindValue(':id', $id, PDO::PARAM_INT);
+        $check->execute();
+        if (!$check->fetch()) {
             http_response_code(404);
             echo json_encode(['success' => false, 'message' => "Utente con id=$id non trovato."], JSON_PRETTY_PRINT);
             exit;
@@ -174,6 +169,7 @@ switch ($method) {
 
         foreach ($allowed as $field) {
             if (isset($body[$field])) {
+                // Regex per validare email
                 if ($field === 'email' && !preg_match('/^[^\s@]+@[^\s@]+\.[^\s@]+$/', $body[$field])) {
                     http_response_code(422);
                     echo json_encode(['success' => false, 'message' => 'Indirizzo email non valido.'], JSON_PRETTY_PRINT);
@@ -200,10 +196,21 @@ switch ($method) {
             exit;
         }
 
-        $sql  = "UPDATE utenti SET " . implode(', ', $sets) . " WHERE id = :id";
+        $sql = "UPDATE utenti SET ";
+
+        $primo = true;
+        foreach ($sets as $element) {
+            if (!$primo) {
+                $sql .= ", " . $element;
+            } else {
+                $sql .= $element;
+                $primo = false;
+            }
+        }
+
+        $sql .= " WHERE id = :id";
         $stmt = $pdo->prepare($sql);
 
-        $intFields = ['attivo'];
         foreach ($params as $key => $value) {
             $type = ($key === 'attivo') ? PDO::PARAM_INT : PDO::PARAM_STR;
             $stmt->bindValue(":$key", $value, $type);
@@ -223,7 +230,7 @@ switch ($method) {
         exit;
         break;
 
-    // DELETE (soft-delete)
+    // DELETE
     case 'DELETE':
         if (!$id) {
             http_response_code(400);
@@ -231,10 +238,10 @@ switch ($method) {
             exit;
         }
 
-        $chk = $pdo->prepare("SELECT id, attivo FROM utenti WHERE id = :id");
-        $chk->bindValue(':id', $id, PDO::PARAM_INT);
-        $chk->execute();
-        $utente = $chk->fetch();
+        $check = $pdo->prepare("SELECT id, attivo FROM utenti WHERE id = :id");
+        $check->bindValue(':id', $id, PDO::PARAM_INT);
+        $check->execute();
+        $utente = $check->fetch();
         if (!$utente) {
             http_response_code(404);
             echo json_encode(['success' => false, 'message' => "Utente con id=$id non trovato."], JSON_PRETTY_PRINT);

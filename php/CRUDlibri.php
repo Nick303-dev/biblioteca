@@ -11,7 +11,8 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS
     exit;
 }
 
-$pdo = $conn;  
+$pdo = $conn;
+
 $method = $_SERVER['REQUEST_METHOD'];
 $id = null;
 if (isset($_GET['id']) && is_numeric($_GET['id'])) {
@@ -26,7 +27,10 @@ switch ($method) {
     // READ
     case 'GET':
         if ($id) {
-            $stmt = $pdo->prepare("SELECT * FROM libri WHERE id = :id");
+            $stmt = $pdo->prepare("
+                SELECT id, isbn, titolo, autore, anno_pubbl, genere, sinossi, editore, copie_totali, copie_disponibili, data_inserimento
+                FROM libri WHERE id = :id
+            ");
             $stmt->bindValue(':id', $id, PDO::PARAM_INT);
             $stmt->execute();
             $libro = $stmt->fetch();
@@ -38,47 +42,38 @@ switch ($method) {
             echo json_encode(['success' => true, 'message' => 'Libro trovato.', 'data' => $libro], JSON_PRETTY_PRINT);
             exit;
         } else {
-            $where  = [];
+            $where = [];
             $params = [];
-
             if (!empty($_GET['titolo'])) {
-                $where[]          = "titolo LIKE :titolo";
+                $where[] = "titolo LIKE :titolo";
                 $params['titolo'] = '%' . $_GET['titolo'] . '%';
             }
             if (!empty($_GET['autore'])) {
-                $where[]          = "autore LIKE :autore";
+                $where[] = "autore LIKE :autore";
                 $params['autore'] = '%' . $_GET['autore'] . '%';
             }
             if (!empty($_GET['genere'])) {
-                $where[]          = "genere LIKE :genere";
+                $where[] = "genere LIKE :genere";
                 $params['genere'] = '%' . $_GET['genere'] . '%';
             }
-            if (isset($_GET['disponibile']) && $_GET['disponibile'] === '1') {
+            if (isset($_GET['disponibile']) && $_GET['disponibile'] == '1') {
                 $where[] = "copie_disponibili > 0";
             }
-
-            $sql = "SELECT id, isbn, titolo, autore, anno_pubbl, genere,
-                           editore, copie_totali, copie_disponibili
-                    FROM libri";
-            if ($where) {
+            $sql = "SELECT id, isbn, titolo, autore, anno_pubbl, genere, editore, copie_totali, copie_disponibili, data_inserimento FROM libri";
+            if (!empty($where)) {
                 $sql .= " WHERE " . implode(' AND ', $where);
             }
-            $sql .= " ORDER BY titolo ASC";
-
+            $sql .= " ORDER BY titolo";
             $stmt = $pdo->prepare($sql);
             foreach ($params as $key => $value) {
                 $stmt->bindValue(":$key", $value, PDO::PARAM_STR);
             }
             $stmt->execute();
             $libri = $stmt->fetchAll();
-
             echo json_encode([
                 'success' => true,
-                'message' => 'Lista libri recuperata.',
-                'data'    => [
-                    'totale' => count($libri),
-                    'libri'  => $libri
-                ]
+                'message' => 'Lista libri.',
+                'data'    => ['totale' => count($libri), 'libri' => $libri]
             ], JSON_PRETTY_PRINT);
             exit;
         }
@@ -86,68 +81,60 @@ switch ($method) {
 
     // CREATE
     case 'POST':
-        $cont = file_get_contents('php://input');
+        $cont  = file_get_contents('php://input');
         $body = json_decode($cont, true);
         if (!is_array($body)) {
             $body = [];
         }
 
         $required = ['isbn', 'titolo', 'autore', 'anno_pubbl'];
-        foreach ($required as $campo) {
-            if (!isset($body[$campo]) || $body[$campo] === '') {
+        foreach ($required as $field) {
+            if (!isset($body[$field]) || $body[$field] === '') {
                 http_response_code(422);
-                echo json_encode(['success' => false, 'message' => "Campo obbligatorio mancante: '$campo'"], JSON_PRETTY_PRINT);
+                echo json_encode(['success' => false, 'message' => "Campo obbligatorio mancante: '$field'"], JSON_PRETTY_PRINT);
                 exit;
             }
         }
 
         $check = $pdo->prepare("SELECT id FROM libri WHERE isbn = :isbn");
-        $check->bindValue(':isbn', $body['isbn'], PDO::PARAM_STR);
+        $check->bindValue(':isbn', (string)$body['isbn'], PDO::PARAM_STR);
         $check->execute();
         if ($check->fetch()) {
             http_response_code(409);
-            echo json_encode(['success' => false, 'message' => 'ISBN già presente nel catalogo.'], JSON_PRETTY_PRINT);
+            echo json_encode(['success' => false, 'message' => 'ISBN già presente.'], JSON_PRETTY_PRINT);
             exit;
         }
 
-        $copie = 1;
-        if (isset($body['copie_totali'])) {
-            $copie = (int)$body['copie_totali'];
-        }
-        if ($copie < 1) {
-            $copie = 1;
-        }
-
-        $genere  = isset($body['genere'])  && $body['genere']  !== null ? (string)$body['genere']  : '';
-        $sinossi = isset($body['sinossi']) && $body['sinossi'] !== null ? (string)$body['sinossi'] : '';
-        $editore = isset($body['editore']) && $body['editore'] !== null ? (string)$body['editore'] : '';
+        $copie_totali = isset($body['copie_totali']) ? (int)$body['copie_totali'] : 1;
+        if ($copie_totali < 1) $copie_totali = 1;
 
         $stmt = $pdo->prepare("
             INSERT INTO libri
-                (isbn, titolo, autore, anno_pubbl, genere, sinossi, editore,
-                 copie_totali, copie_disponibili)
-            VALUES (:isbn, :titolo, :autore, :anno_pubbl, :genere, :sinossi, :editore,
-                    :copie_totali, :copie_disponibili)
+                (isbn, titolo, autore, anno_pubbl, genere, sinossi, editore, copie_totali, copie_disponibili)
+            VALUES (:isbn, :titolo, :autore, :anno_pubbl, :genere, :sinossi, :editore, :copie_totali, :copie_disponibili)
         ");
         $stmt->bindValue(':isbn', trim((string)$body['isbn']), PDO::PARAM_STR);
         $stmt->bindValue(':titolo', trim((string)$body['titolo']), PDO::PARAM_STR);
-        $stmt->bindValue(':autore', trim((string)$body['autore']),PDO::PARAM_STR);
-        $stmt->bindValue(':anno_pubbl',(int)$body['anno_pubbl'], PDO::PARAM_INT);
-        $stmt->bindValue(':genere',trim($genere), PDO::PARAM_STR);
-        $stmt->bindValue(':sinossi',trim($sinossi),PDO::PARAM_STR);
-        $stmt->bindValue(':editore',trim($editore), PDO::PARAM_STR);
-        $stmt->bindValue(':copie_totali',$copie, PDO::PARAM_INT);
-        $stmt->bindValue(':copie_disponibili',$copie, PDO::PARAM_INT);
+        $stmt->bindValue(':autore', trim((string)$body['autore']), PDO::PARAM_STR);
+        $stmt->bindValue(':anno_pubbl', (int)$body['anno_pubbl'], PDO::PARAM_INT);
+        $stmt->bindValue(':genere', !empty($body['genere']) ? trim((string)$body['genere']) : null, PDO::PARAM_STR);
+        $stmt->bindValue(':sinossi', !empty($body['sinossi']) ? trim((string)$body['sinossi']) : null, PDO::PARAM_STR);
+        $stmt->bindValue(':editore', !empty($body['editore']) ? trim((string)$body['editore']) : null, PDO::PARAM_STR);
+        $stmt->bindValue(':copie_totali', $copie_totali, PDO::PARAM_INT);
+        $stmt->bindValue(':copie_disponibili', $copie_totali, PDO::PARAM_INT);
         $stmt->execute();
 
         $nuovoId = (int)$pdo->lastInsertId();
-        $sel = $pdo->prepare("SELECT * FROM libri WHERE id = :id");
+        $sel = $pdo->prepare("
+            SELECT id, isbn, titolo, autore, anno_pubbl, genere, editore, copie_totali, copie_disponibili, data_inserimento
+            FROM libri WHERE id = :id
+        ");
         $sel->bindValue(':id', $nuovoId, PDO::PARAM_INT);
         $sel->execute();
         $nuovo = $sel->fetch();
 
         http_response_code(201);
-        echo json_encode(['success' => true, 'message' => 'Libro inserito nel catalogo.', 'data' => $nuovo], JSON_PRETTY_PRINT);
+        echo json_encode(['success' => true, 'message' => 'Libro aggiunto al catalogo.', 'data' => $nuovo], JSON_PRETTY_PRINT);
         exit;
         break;
 
@@ -168,36 +155,21 @@ switch ($method) {
             exit;
         }
 
-        $cont = file_get_contents('php://input');
+        $cont  = file_get_contents('php://input');
         $body = json_decode($cont, true);
-        if (!is_array($body) || empty($body)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Nessun campo da aggiornare nel body.'], JSON_PRETTY_PRINT);
-            exit;
+        if (!is_array($body)) {
+            $body = [];
         }
 
-        $allowed = ['titolo', 'autore', 'anno_pubbl', 'genere', 'sinossi', 'editore', 'copie_totali'];
+        $allowed = ['isbn', 'titolo', 'autore', 'anno_pubbl', 'genere', 'sinossi', 'editore', 'copie_totali'];
         $sets    = [];
         $params  = [];
 
-        foreach ($allowed as $campo) {
-            if (isset($body[$campo])) {
-                $sets[]         = "$campo = :$campo";
-                $params[$campo] = $body[$campo];
+        foreach ($allowed as $field) {
+            if (isset($body[$field])) {
+                $sets[]         = "$field = :$field";
+                $params[$field] = $body[$field];
             }
-        }
-
-        if (isset($body['copie_totali'])) {
-            $inPrestito = $pdo->prepare(
-                "SELECT COUNT(*) FROM prestiti WHERE libro_id = :libro_id AND stato = 'attivo'"
-            );
-            $inPrestito->bindValue(':libro_id', $id, PDO::PARAM_INT);
-            $inPrestito->execute();
-            $nprestiti   = (int)$inPrestito->fetchColumn();
-            $disponibili = max(0, (int)$body['copie_totali'] - $nprestiti);
-
-            $sets[]                      = "copie_disponibili = :copie_disponibili";
-            $params['copie_disponibili'] = $disponibili;
         }
 
         if (empty($sets)) {
@@ -209,16 +181,30 @@ switch ($method) {
         $sql  = "UPDATE libri SET " . implode(', ', $sets) . " WHERE id = :id";
         $stmt = $pdo->prepare($sql);
 
-        // Campi numerici
-
         foreach ($params as $key => $value) {
-            $type = ($key === 'anno_pubbl' || $key === 'copie_totali' || $key === 'copie_disponibili') ? PDO::PARAM_INT : PDO::PARAM_STR;
+            $type = ($key === 'anno_pubbl' || $key === 'copie_totali') ? PDO::PARAM_INT : PDO::PARAM_STR;
             $stmt->bindValue(":$key", $value, $type);
         }
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);
         $stmt->execute();
 
-        $sel = $pdo->prepare("SELECT * FROM libri WHERE id = :id");
+        // Aggiorna copie_disponibili se copie_totali è cambiato
+        if (isset($body['copie_totali'])) {
+            $nuoveCopie = (int)$body['copie_totali'];
+            $stmt = $pdo->prepare("
+            UPDATE libri 
+            SET copie_disponibili = :nuove_totali - (copie_totali - copie_disponibili)
+            WHERE id = :id
+            ");
+            $stmt->bindValue(':nuove_totali', $nuoveCopie, PDO::PARAM_INT);
+            $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+            $stmt->execute();
+        }
+
+        $sel = $pdo->prepare("
+            SELECT id, isbn, titolo, autore, anno_pubbl, genere, editore, copie_totali, copie_disponibili, data_inserimento
+            FROM libri WHERE id = :id
+        ");
         $sel->bindValue(':id', $id, PDO::PARAM_INT);
         $sel->execute();
         $aggiornato = $sel->fetch();
@@ -231,27 +217,22 @@ switch ($method) {
     case 'DELETE':
         if (!$id) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Specificare id per eliminare un libro.'], JSON_PRETTY_PRINT);
+            echo json_encode(['success' => false, 'message' => 'Specificare ?id=N per eliminare un libro.'], JSON_PRETTY_PRINT);
             exit;
         }
 
-        $check = $pdo->prepare("SELECT id FROM libri WHERE id = :id");
+        $check = $pdo->prepare("SELECT id, copie_totali, copie_disponibili FROM libri WHERE id = :id");
         $check->bindValue(':id', $id, PDO::PARAM_INT);
         $check->execute();
-        if (!$check->fetch()) {
+        $libro = $check->fetch();
+        if (!$libro) {
             http_response_code(404);
             echo json_encode(['success' => false, 'message' => "Libro con id=$id non trovato."], JSON_PRETTY_PRINT);
             exit;
         }
-
-        $inPrestito = $pdo->prepare(
-            "SELECT COUNT(*) FROM prestiti WHERE libro_id = :libro_id AND stato = 'attivo'"
-        );
-        $inPrestito->bindValue(':libro_id', $id, PDO::PARAM_INT);
-        $inPrestito->execute();
-        if ((int)$inPrestito->fetchColumn() > 0) {
+        if ($libro['copie_disponibili'] < $libro['copie_totali']) {
             http_response_code(409);
-            echo json_encode(['success' => false, 'message' => "Impossibile eliminare: il libro ha prestiti attivi."], JSON_PRETTY_PRINT);
+            echo json_encode(['success' => false, 'message' => 'Impossibile eliminare: il libro ha copie in prestito.'], JSON_PRETTY_PRINT);
             exit;
         }
 
